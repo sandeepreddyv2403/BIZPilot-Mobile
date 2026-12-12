@@ -39,6 +39,26 @@ async function apiRequest(endpoint, options = {}) {
     return result;
 }
 
+// M8 Phase 6: owner/manager AI Business Advisor.
+export async function askMobileBusinessAssistant(question, conversationHistory = [], language = "en") {
+    const result = await apiRequest("/business-assistant/ask", {
+        method: "POST",
+        body: JSON.stringify({
+            question,
+            language,
+            conversation_history: Array.isArray(conversationHistory)
+                ? conversationHistory.slice(-10)
+                : [],
+        }),
+    });
+
+    if (!result.success) {
+        throw new Error(result.message || "Unable to get an AI response.");
+    }
+
+    return result;
+}
+
 export async function fetchMobileJobs({ page = 1, perPage = 50, status = "all" } = {}) {
     const query = new URLSearchParams({
         page: String(page),
@@ -205,4 +225,74 @@ export async function fetchMyExpenseSubmissions(status = "all") {
     const result = await apiRequest(`/expense-submissions/mine${query}`);
     const data = result.data || result;
     return Array.isArray(data) ? data : [];
+}
+
+
+// M4: technician expense approvals and job costing
+export async function fetchBusinessExpenseSubmissions(status = "pending") {
+    const result = await apiRequest(`/expense-submissions/business?status=${encodeURIComponent(status)}`);
+    const data = result.data || result;
+    return Array.isArray(data) ? data : [];
+}
+
+export async function reviewTechnicianExpense(submissionId, payload) {
+    const result = await apiRequest(`/expense-submissions/${encodeURIComponent(submissionId)}/review`, {
+        method: "PATCH", body: JSON.stringify(payload),
+    });
+    return result.data || result;
+}
+
+export async function fetchJobCosts(jobId) {
+    const result = await apiRequest(`/service-jobs/${encodeURIComponent(jobId)}/costs`);
+    return result.data || result;
+}
+
+
+// M5: owner / manager inventory dashboard summary for Business Reports.
+export async function fetchMobileInventoryDashboard() {
+    const result = await apiRequest("/inventory/dashboard");
+    return result.data || result;
+}
+
+export async function fetchMobileBusinessAnalytics({ startDate, endDate } = {}) {
+    const query = new URLSearchParams();
+    if (startDate) query.set("start_date", startDate);
+    if (endDate) query.set("end_date", endDate);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    const result = await apiRequest(`/business-analytics/dashboard${suffix}`);
+    return result.data || result;
+}
+
+
+// M6: customer loyalty and scheduled service reminders
+export async function fetchServiceReminders(status = "all") {
+    const result = await apiRequest(`/service-reminders?status=${encodeURIComponent(status)}`);
+    const data = result.data || result;
+    return Array.isArray(data) ? data : [];
+}
+
+export async function createServiceReminder(payload) {
+    const result = await apiRequest("/service-reminders", { method: "POST", body: JSON.stringify(payload) });
+    return result.data || result;
+}
+
+export async function updateServiceReminder(reminderId, payload) {
+    const result = await apiRequest(`/service-reminders/${encodeURIComponent(reminderId)}`, { method: "PATCH", body: JSON.stringify(payload) });
+    return result.data || result;
+}
+
+
+export async function fetchServiceReminderInsights() {
+    const result = await apiRequest("/service-reminders/insights");
+    return result.data || result;
+}
+
+// M8 Phase 2: owner/manager job profitability analytics.
+export async function fetchMobileJobProfitability({ startDate, endDate } = {}) {
+    const query = new URLSearchParams();
+    if (startDate) query.set("start_date", startDate);
+    if (endDate) query.set("end_date", endDate);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    const result = await apiRequest(`/job-profitability/jobs${suffix}`);
+    return result.data || result;
 }

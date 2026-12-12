@@ -13,17 +13,29 @@ import {
     TextInput,
     TouchableOpacity,
     View,
+    Modal,
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 import { CreateJobScreen, TeamScreen } from "./ManagementScreens";
 import CustomerScreen from "./CustomerScreen";
+import InventoryScreen from "./InventoryScreen";   
+import StockRequestScreen from "./StockRequestScreen";
+import CustomerCommunicationsScreen from "./CustomerCommunicationsScreen";
 import MapView, { Marker } from "react-native-maps";
 import { Ionicons } from "@expo/vector-icons";
 import JobChecklistCard from "./JobChecklistCard";
 import TechnicianExpenseCard from "./TechnicianExpenseCard";
-
+import ExpenseApprovalsScreen from "./ExpenseApprovalsScreen";
+import JobCostingCard from "./JobCostingCard";
+import BusinessReportsScreen from "./BusinessReportsScreen";
+import AIAdvisorScreen from "./AIAdvisorScreen";
+import ServiceRemindersScreen from "./ServiceRemindersScreen";
+import NotificationCenterScreen from "./NotificationCenterScreen";
+import NotificationSettingsScreen from "./NotificationSettingsScreen";
 import theme from "../../theme";
+import NotificationBell from "../../components/NotificationBell";
+import { registerForBizPilotPushNotifications } from "../../services/pushNotificationService";
 
 import {
     fetchMobileJobs,
@@ -239,6 +251,7 @@ function JobCard({ job, onPress }) {
 
 export default function WorkspaceScreen({ profile, onLogout }) {
     const [activeTab, setActiveTab] = useState("home");
+    const [aiAdvisorVisible, setAiAdvisorVisible] = useState(false);
     const [jobs, setJobs] = useState([]);
     const [dashboard, setDashboard] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -285,6 +298,12 @@ export default function WorkspaceScreen({ profile, onLogout }) {
     useEffect(() => {
         loadWorkspace();
     }, [loadWorkspace]);
+
+    useEffect(() => {
+        registerForBizPilotPushNotifications().catch((error) => {
+            console.warn("BizPilot push registration skipped:", error?.message || error);
+        });
+    }, []);
 
 
 
@@ -628,6 +647,61 @@ useEffect(() => {
         } finally {
             setDetailLoading(false);
         }
+    };
+
+
+    const handleNotificationOpen = async (notification) => {
+        const metadata = notification?.metadata && typeof notification.metadata === "object"
+            ? notification.metadata
+            : {};
+        const payload = metadata.event_payload && typeof metadata.event_payload === "object"
+            ? metadata.event_payload
+            : {};
+        const category = String(notification?.category || metadata.category || metadata.event_type || "").toLowerCase();
+        const entityType = String(notification?.entity_type || metadata.entity_type || payload.entity_type || "").toLowerCase();
+        const entityId = notification?.entity_id || metadata.entity_id || payload.entity_id ||
+            payload.job_id || payload.service_job_id || payload.expense_id ||
+            payload.stock_request_id || payload.reminder_id || null;
+
+        if (entityType === "service_job" || entityType === "job" || category.startsWith("service_job") || category === "job") {
+            if (!entityId) {
+                Alert.alert("Job notification", "This notification does not contain a job reference.");
+                return;
+            }
+            setActiveTab("jobs");
+            await openJob({ id: String(entityId) });
+            return;
+        }
+
+        if (category.includes("expense") || entityType.includes("expense")) {
+            setActiveTab(isTechnician ? "more" : "expenseApprovals");
+            if (isTechnician) {
+                Alert.alert("Expense update", "Open your expense section from the workspace to view this update.");
+            }
+            return;
+        }
+
+        if (category.includes("stock_request") || category.includes("stock-request") || entityType.includes("stock_request")) {
+            setActiveTab(isTechnician ? "requests" : "inventory");
+            return;
+        }
+
+        if (category.includes("inventory") || category.includes("stock") || entityType.includes("inventory")) {
+            setActiveTab(isTechnician ? "requests" : "inventory");
+            return;
+        }
+
+        if (category.includes("service_reminder") || category.includes("reminder") || entityType.includes("service_reminder")) {
+            setActiveTab(isTechnician ? "notifications" : "serviceReminders");
+            return;
+        }
+
+        if (category.includes("customer") || entityType === "customer") {
+            setActiveTab(isTechnician ? "notifications" : "customers");
+            return;
+        }
+
+        Alert.alert("Notification", "This update does not have a linked screen yet. You can still read its details here.");
     };
 
     const refreshSelectedJob = async (jobId) => {
@@ -1117,6 +1191,7 @@ useEffect(() => {
                             </View>
 
                             <JobChecklistCard jobId={selectedJob.id} role={role} />
+                            <JobCostingCard jobId={selectedJob.id} isTechnician={isTechnician} />
                             {isTechnician && <TechnicianExpenseCard jobId={selectedJob.id} />}
                         </>
                     )}
@@ -1144,6 +1219,10 @@ useEffect(() => {
                         </Text>
                     </View>
                 </View>
+
+                <NotificationBell
+                    onPress={() => setActiveTab("notifications")}
+                />
                 <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel="Open profile"
@@ -1156,7 +1235,15 @@ useEffect(() => {
                 </TouchableOpacity>
             </View>
 
-            {activeTab === "customers" && !isTechnician ? (
+            {activeTab === "aiAdvisor" && !isTechnician ? (
+                <AIAdvisorScreen onBack={() => setActiveTab("more")} />
+            ) : activeTab === "requests" && isTechnician ? (
+                <StockRequestScreen role={role} />
+            ) : activeTab === "inventory" && !isTechnician ? (
+                <InventoryScreen />
+            ) : activeTab === "communications" && !isTechnician ? (
+                <CustomerCommunicationsScreen />
+            ) : activeTab === "customers" && !isTechnician ? (
                 <CustomerScreen />
             ) : activeTab === "create" && !isTechnician ? (
                 <CreateJobScreen
@@ -1168,6 +1255,42 @@ useEffect(() => {
                 />
             ) : activeTab === "team" && !isTechnician ? (
                 <TeamScreen />
+            ) : activeTab === "expenseApprovals" && !isTechnician ? (
+                <ExpenseApprovalsScreen onBack={() => setActiveTab("more")} />
+            ) : activeTab === "businessReports" && !isTechnician ? (
+                <BusinessReportsScreen onBack={() => setActiveTab("more")} />
+            ) : activeTab === "serviceReminders" && !isTechnician ? (
+                <ServiceRemindersScreen onBack={() => setActiveTab("more")} />
+            ) : activeTab === "notifications" ? (
+                <NotificationCenterScreen onBack={() => setActiveTab("more")} onOpenNotification={handleNotificationOpen} />
+            ) : activeTab === "notificationSettings" ? (
+                <NotificationSettingsScreen onBack={() => setActiveTab("more")} />
+            ): activeTab === "more" ? (
+                <ScrollView contentContainerStyle={styles.profileScroll} showsVerticalScrollIndicator={false}>
+                    <Text style={styles.pageEyebrow}>WORKSPACE / MENU</Text>
+                    <Text style={styles.pageTitle}>More</Text>
+                    <Text style={styles.welcomeSub}>Additional tools for your business.</Text>
+                    {!isTechnician && <MoreMenuItem icon="wallet-outline" title="Expense approvals" description="Review technician expenses" onPress={() => setActiveTab("expenseApprovals")} />}
+                    {!isTechnician && <MoreMenuItem icon="bar-chart-outline" title="Business reports" description="Jobs, workflow and inventory insights" onPress={() => setActiveTab("businessReports")} />}
+                    {!isTechnician && <MoreMenuItem icon="sparkles-outline" title="AI Business Advisor" description="Open your floating AI business assistant" onPress={() => setAiAdvisorVisible(true)} />}
+                    {!isTechnician && <MoreMenuItem icon="calendar-outline" title="Service reminders" description="Customer follow-ups and automatic emails" onPress={() => setActiveTab("serviceReminders")} />}
+                    {!isTechnician && <MoreMenuItem icon="mail-outline" title="Messages" description="Customer communication history" onPress={() => setActiveTab("communications")} />}
+                    {!isTechnician && <MoreMenuItem icon="people-outline" title="Customers" description="Manage customer records" onPress={() => setActiveTab("customers")} />}
+                    {!isTechnician && <MoreMenuItem icon="people-circle-outline" title="Team" description="Manage your team" onPress={() => setActiveTab("team")} />}
+                    <MoreMenuItem
+                        icon="notifications-outline"
+                        title="Notifications"
+                        description="Business alerts and updates"
+                        onPress={() => setActiveTab("notifications")}
+                    />
+                    <MoreMenuItem
+                        icon="options-outline"
+                        title="Notification settings"
+                        description="Choose which push alerts you receive"
+                        onPress={() => setActiveTab("notificationSettings")}
+                    />
+                    <MoreMenuItem icon="person-outline" title="Profile" description="Account and business details" onPress={() => setActiveTab("profile")} />
+                </ScrollView>
             ) : activeTab === "profile" ? (
                 <ScrollView contentContainerStyle={styles.profileScroll} showsVerticalScrollIndicator={false}>
                     <View style={styles.profileHero}>
@@ -1308,17 +1431,58 @@ useEffect(() => {
                 />
             )}
 
+            {!isTechnician && activeTab !== "aiAdvisor" && (
+                <TouchableOpacity
+                    activeOpacity={0.88}
+                    style={styles.aiFloatingButton}
+                    onPress={() => setAiAdvisorVisible(true)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open BizPilot AI assistant"
+                >
+                    <View style={styles.aiFloatingIcon}>
+                        <Ionicons name="sparkles" size={17} color="#FFFFFF" />
+                    </View>
+                    <Text style={styles.aiFloatingText}>Ask BizPilot</Text>
+                    <View style={styles.aiOnlineDot} />
+                </TouchableOpacity>
+            )}
+
+            <Modal
+                visible={aiAdvisorVisible && !isTechnician}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                onRequestClose={() => setAiAdvisorVisible(false)}
+            >
+                <View style={styles.aiModalBackdrop}>
+                    <TouchableOpacity
+                        style={styles.aiModalDismissArea}
+                        activeOpacity={1}
+                        onPress={() => setAiAdvisorVisible(false)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Close AI assistant"
+                    />
+                    <View style={styles.aiModalSheet}>
+                        <AIAdvisorScreen onBack={() => setAiAdvisorVisible(false)} />
+                    </View>
+                </View>
+            </Modal>
+
             <View style={styles.bottomNav}>
                 <BottomTab icon="home-outline" label="Home" active={activeTab === "home"} onPress={() => setActiveTab("home")} />
                 <BottomTab icon="briefcase-outline" label="Jobs" active={activeTab === "jobs"} onPress={() => setActiveTab("jobs")} />
-                {!isTechnician && <BottomTab icon="people-outline" label="Customers" active={activeTab === "customers"} onPress={() => setActiveTab("customers")} />}
+                {!isTechnician ? (
+                    <BottomTab icon="cube-outline" label="Stock" active={activeTab === "inventory"} onPress={() => setActiveTab("inventory")} />
+                ) : (
+                    <BottomTab icon="cube-outline" label="Requests" active={activeTab === "requests"} onPress={() => setActiveTab("requests")} />
+                )}
                 {!isTechnician && <BottomTab icon="add" label="Create" active={activeTab === "create"} onPress={() => setActiveTab("create")} prominent />}
-                {!isTechnician && <BottomTab icon="people-circle-outline" label="Team" active={activeTab === "team"} onPress={() => setActiveTab("team")} />}
-                <BottomTab icon="person-outline" label="Profile" active={activeTab === "profile"} onPress={() => setActiveTab("profile")} />
+                <BottomTab icon="grid-outline" label="More" active={["more", "communications", "customers", "team", "profile", "expenseApprovals", "businessReports", "aiAdvisor", "notifications", "notificationSettings"].includes(activeTab)} onPress={() => setActiveTab("more")} />
             </View>
         </SafeAreaView>
     );
 }
+
 
 function InfoRow({ label, value }) {
     return (
@@ -1333,6 +1497,16 @@ function Tab({ label, active, onPress }) {
     return (
         <TouchableOpacity onPress={onPress} style={[styles.tab, active && styles.tabActive]}>
             <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
+        </TouchableOpacity>
+    );
+}
+
+function MoreMenuItem({ icon, title, description, onPress }) {
+    return (
+        <TouchableOpacity style={styles.moreMenuItem} onPress={onPress} activeOpacity={0.8}>
+            <View style={styles.moreMenuIcon}><Ionicons name={icon} size={21} color="#3867F0" /></View>
+            <View style={styles.moreMenuText}><Text style={styles.moreMenuItemTitle}>{title}</Text><Text style={styles.moreMenuItemDescription}>{description}</Text></View>
+            <Ionicons name="chevron-forward" size={18} color="#98A4B8" />
         </TouchableOpacity>
     );
 }
@@ -1520,6 +1694,60 @@ const styles = StyleSheet.create({
     emptyTitle: { color: C.text, fontWeight: "800", fontSize: 16, marginBottom: 6 },
     mutedText: { color: C.muted, fontSize: 12, lineHeight: 18 },
 
+    aiFloatingButton: {
+        position: "absolute",
+        right: 18,
+        bottom: 88,
+        zIndex: 30,
+        elevation: 18,
+        minHeight: 48,
+        paddingLeft: 10,
+        paddingRight: 15,
+        borderRadius: 26,
+        backgroundColor: C.primary,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        shadowColor: C.primary,
+        shadowOpacity: 0.28,
+        shadowRadius: 12,
+        shadowOffset: { width: 0, height: 5 },
+    },
+    aiFloatingIcon: {
+        width: 30,
+        height: 30,
+        borderRadius: 15,
+        backgroundColor: "rgba(255,255,255,0.18)",
+        alignItems: "center",
+        justifyContent: "center",
+        marginRight: 8,
+    },
+    aiFloatingText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
+    aiOnlineDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 4,
+        backgroundColor: "#65E6B2",
+        marginLeft: 8,
+    },
+    aiModalBackdrop: {
+        flex: 1,
+        backgroundColor: "rgba(13, 25, 20, 0.48)",
+        justifyContent: "flex-end",
+        paddingTop: 28,
+    },
+    aiModalDismissArea: { flex: 1 },
+    aiModalSheet: {
+        height: "88%",
+        width: "100%",
+        overflow: "hidden",
+        borderTopLeftRadius: 25,
+        borderTopRightRadius: 25,
+        backgroundColor: C.background,
+        borderWidth: 1,
+        borderColor: C.border,
+    },
+
     bottomNav: {
         flexDirection: "row", alignItems: "center", justifyContent: "space-around",
         backgroundColor: "#FFFFFF", borderTopWidth: 1, borderTopColor: "#DDE5F2",
@@ -1609,8 +1837,17 @@ const styles = StyleSheet.create({
     serviceMap: { width: "100%", height: 260, borderRadius: 14, marginTop: 10, marginBottom: 12 },
 
     // Complete workspace redesign: floating navigation, operations list and profile.
+    moreMenuContent: { paddingHorizontal: 20, paddingTop: 24, paddingBottom: 30 },
+    moreEyebrow: { color: "#3867F0", fontSize: 10, fontWeight: "900", letterSpacing: 1.5 },
+    moreTitle: { color: "#14243A", fontSize: 28, fontWeight: "900", marginTop: 5 },
+    moreSubtitle: { color: "#8491A7", fontSize: 12, marginTop: 5, marginBottom: 20 },
+    moreMenuItem: { minHeight: 76, flexDirection: "row", alignItems: "center", padding: 13, marginBottom: 10, borderRadius: 16, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "#E3EAF4" },
+    moreMenuIcon: { width: 44, height: 44, borderRadius: 13, backgroundColor: "#EAF0FF", alignItems: "center", justifyContent: "center", marginRight: 12 },
+    moreMenuText: { flex: 1 },
+    moreMenuItemTitle: { color: "#263247", fontSize: 13, fontWeight: "800" },
+    moreMenuItemDescription: { color: "#8491A7", fontSize: 10, marginTop: 4 },
     bottomNav: { flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginHorizontal: 13, marginBottom: 8, paddingTop: 9, paddingBottom: 8, paddingHorizontal: 5, backgroundColor: "#FFFFFF", borderRadius: 24, borderWidth: 1, borderColor: "#DDE5F2", shadowColor: "#14243A", shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 12 },
-    bottomTab: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 58, position: "relative" },
+    bottomTab: { flex: 1, minWidth: 0, alignItems: "center", justifyContent: "center", minHeight: 58, position: "relative" },
     bottomTabCreate: { flex: 1.05 },
     bottomIconWrap: { width: 42, height: 34, borderRadius: 13, alignItems: "center", justifyContent: "center" },
     bottomIconActive: { backgroundColor: "#E8EEFF" },
